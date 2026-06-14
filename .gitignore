@@ -31,6 +31,7 @@ paper_dataset/**/tokenizer.model
 # Logs and smoke-test artifacts
 paper_dataset/**/stdout.log
 paper_dataset/**/stderr.log
+paper_dataset/model_download_logs/
 paper_dataset/_smoke*/
 
 # Local archives
