@@ -33,5 +33,11 @@ paper_dataset/**/stdout.log
 paper_dataset/**/stderr.log
 paper_dataset/_smoke*/
 
+# Local archives
+*.zip
+*.7z
+*.tar
+*.tar.gz
+
 # Hugging Face caches
 **/.cache/
