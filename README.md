@@ -67,6 +67,29 @@ GitHub에는 코드, README, requirements, 작은 JSONL 데이터셋/평가 결�
 
 따라서 GitHub에서 새로 클론한 뒤 실제 학습/평가를 돌리려면 README의 모델 다운로드 단계와 PDF 준비 단계가 필요합니다.
 
+## 로컬 모델 폴더
+
+모델은 GitHub에 올리지 않고 로컬에만 둡니다. 여러 모델을 바꿔가며 실험할 때는 아래처럼 환경변수만 바꾸면 됩니다.
+
+```powershell
+$env:LLAMA_MODEL="paper_dataset/models/Meta-Llama-3.1-8B-Instruct"
+$env:QWEN3_MODEL="paper_dataset/models/Qwen3-8B"
+$env:QWEN25_MODEL="paper_dataset/models/Qwen2.5-7B-Instruct"
+$env:EXAONE_MODEL="paper_dataset/models/EXAONE-3.5-7.8B-Instruct"
+```
+
+예를 들어 Qwen3-8B로 돌리고 싶으면:
+
+```powershell
+$env:ALT_MODEL=$env:QWEN3_MODEL
+```
+
+EXAONE으로 돌리고 싶으면:
+
+```powershell
+$env:ALT_MODEL=$env:EXAONE_MODEL
+```
+
 ## 3. 이미 나온 결과만 보고 싶으면
 
 전체 실험을 다시 돌리지 않고 마지막 결과만 확인하려면 아래를 치세요.
@@ -358,61 +381,63 @@ paper_dataset/gpt_paper_translation_chunk300_eval_llama_base_vs_kto/metrics_summ
 paper_dataset/gpt_paper_translation_chunk300_eval_llama_base_vs_kto/metrics_summary.csv
 ```
 
-## 5. Qwen 14B로도 돌리고 싶을 때
+## 5. 다른 7~8B 모델로도 돌리고 싶을 때
 
-기본 최종 실험은 Llama 3.1 8B 기준입니다. Qwen 14B는 이전에 돌리다가 컴퓨터가 멈췄던 모델이라 아래 설정은 더 보수적으로 잡았습니다.
+기본 최종 실험은 Llama 3.1 8B 기준입니다. 다른 7~8B 모델도 같은 스크립트로 돌릴 수 있습니다. 아래 예시는 Qwen3-8B 기준입니다.
 
 먼저 모델 경로를 변수로 잡으세요.
 
 ```powershell
-$env:QWEN_MODEL="paper_dataset/models/Qwen3-14B"
+$env:ALT_MODEL="paper_dataset/models/Qwen3-8B"
 ```
 
 모델이 아직 없다면 Hugging Face에서 받아야 합니다.
 
 ```powershell
-hf download Qwen/Qwen3-14B --local-dir paper_dataset/models/Qwen3-14B
+hf download Qwen/Qwen3-8B --local-dir paper_dataset/models/Qwen3-8B
+hf download Qwen/Qwen2.5-7B-Instruct --local-dir paper_dataset/models/Qwen2.5-7B-Instruct
+hf download LGAI-EXAONE/EXAONE-3.5-7.8B-Instruct --local-dir paper_dataset/models/EXAONE-3.5-7.8B-Instruct
 ```
 
-Qwen 14B로 train set 번역 결과를 만들려면 아래처럼 치세요.
+선택한 모델로 train set 번역 결과를 만들려면 아래처럼 치세요.
 
 ```powershell
 & $env:PY -X utf8 run_with_gpu_guard_ascii.py `
   --max-gpu-memory-mib 13500 `
   --poll-seconds 10 `
   --max-violations 1 `
-  --stdout-log paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_14b/stdout.log `
-  --stderr-log paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_14b/stderr.log `
-  --summary-json paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_14b/guard_summary.json `
+  --stdout-log paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_8b/stdout.log `
+  --stderr-log paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_8b/stderr.log `
+  --summary-json paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_8b/guard_summary.json `
   --cwd . `
   -- `
   $env:PY -X utf8 generate_reference_mt_outputs_qwen3_ascii.py `
     --input-file paper_dataset/gpt_paper_translation_chunk300/reference_train.jsonl `
-    --output-dir paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_14b `
-    --model-id $env:QWEN_MODEL `
+    --output-dir paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_8b `
+    --model-id $env:ALT_MODEL `
     --max-input-tokens 640 `
     --max-new-tokens 180 `
     --max-generation-seconds 60 `
     --request-delay 0
 ```
 
-Qwen 14B로 SFT LoRA를 먼저 학습하고 싶으면 같은 SFT trainer에 Qwen 모델 경로만 넣으면 됩니다. Qwen은 무거우므로 아래처럼 더 작게 시작하세요.
+선택한 모델로 SFT LoRA를 먼저 학습하고 싶으면 같은 SFT trainer에 모델 경로만 넣으면 됩니다. 처음에는 아래처럼 작게 시작하세요.
 
 ```powershell
 & $env:PY -X utf8 run_with_gpu_guard_ascii.py `
   --max-gpu-memory-mib 13500 `
   --poll-seconds 10 `
   --max-violations 1 `
-  --stdout-log paper_dataset/qwen3_14b_sft_lora_gpt_paper_chunk300_safe384_b1/stdout.log `
-  --stderr-log paper_dataset/qwen3_14b_sft_lora_gpt_paper_chunk300_safe384_b1/stderr.log `
-  --summary-json paper_dataset/qwen3_14b_sft_lora_gpt_paper_chunk300_safe384_b1/guard_summary.json `
+  --stdout-log paper_dataset/qwen3_8b_sft_lora_gpt_paper_chunk300_safe384_b1/stdout.log `
+  --stderr-log paper_dataset/qwen3_8b_sft_lora_gpt_paper_chunk300_safe384_b1/stderr.log `
+  --summary-json paper_dataset/qwen3_8b_sft_lora_gpt_paper_chunk300_safe384_b1/guard_summary.json `
   --cwd . `
   -- `
   $env:PY -X utf8 train_reference_sft_lora_ascii.py `
-    --model-id $env:QWEN_MODEL `
+    --model-id $env:ALT_MODEL `
     --train-file paper_dataset/gpt_paper_translation_chunk300/reference_train.jsonl `
     --valid-file paper_dataset/gpt_paper_translation_chunk300/reference_valid.jsonl `
-    --output-dir paper_dataset/qwen3_14b_sft_lora_gpt_paper_chunk300_safe384_b1 `
+    --output-dir paper_dataset/qwen3_8b_sft_lora_gpt_paper_chunk300_safe384_b1 `
     --max-length 384 `
     --num-train-epochs 1 `
     --learning-rate 5e-6 `
@@ -427,35 +452,35 @@ Qwen 14B로 SFT LoRA를 먼저 학습하고 싶으면 같은 SFT trainer에 Qwen
     --lora-target-modules q_proj,k_proj,v_proj,o_proj
 ```
 
-Qwen 출력으로 KTO 데이터셋을 만들려면 아래처럼 치세요.
+선택한 모델 출력으로 KTO 데이터셋을 만들려면 아래처럼 치세요.
 
 ```powershell
 & $env:PY -X utf8 build_gpt_paper_kto_dataset.py `
   --reference-file paper_dataset/gpt_paper_translation_chunk300/reference_train.jsonl `
-  --model-output-file paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_14b/mt_outputs.jsonl `
-  --output-dir paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_14b_negative `
+  --model-output-file paper_dataset/gpt_paper_translation_chunk300_train_outputs_qwen3_8b/mt_outputs.jsonl `
+  --output-dir paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_8b_negative `
   --max-negative-chrf 70 `
   --min-reference-chars 80 `
   --min-prediction-chars 50
 ```
 
-Qwen 14B KTO LoRA 학습은 아래처럼 더 작게 돌리는 것을 권장합니다.
+선택한 모델 KTO LoRA 학습은 아래처럼 더 작게 돌리는 것을 권장합니다.
 
 ```powershell
 & $env:PY -X utf8 run_with_gpu_guard_ascii.py `
   --max-gpu-memory-mib 13500 `
   --poll-seconds 10 `
   --max-violations 1 `
-  --stdout-log paper_dataset/qwen3_14b_kto_lora_gpt_paper_chunk300_safe384_b1/stdout.log `
-  --stderr-log paper_dataset/qwen3_14b_kto_lora_gpt_paper_chunk300_safe384_b1/stderr.log `
-  --summary-json paper_dataset/qwen3_14b_kto_lora_gpt_paper_chunk300_safe384_b1/guard_summary.json `
+  --stdout-log paper_dataset/qwen3_8b_kto_lora_gpt_paper_chunk300_safe384_b1/stdout.log `
+  --stderr-log paper_dataset/qwen3_8b_kto_lora_gpt_paper_chunk300_safe384_b1/stderr.log `
+  --summary-json paper_dataset/qwen3_8b_kto_lora_gpt_paper_chunk300_safe384_b1/guard_summary.json `
   --cwd . `
   -- `
   $env:PY -X utf8 train_qwen3_14b_kto_lora_ascii.py `
-    --model-id $env:QWEN_MODEL `
-    --train-file paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_14b_negative/paper_kto_train.jsonl `
-    --valid-file paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_14b_negative/paper_kto_train.jsonl `
-    --output-dir paper_dataset/qwen3_14b_kto_lora_gpt_paper_chunk300_safe384_b1 `
+    --model-id $env:ALT_MODEL `
+    --train-file paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_8b_negative/paper_kto_train.jsonl `
+    --valid-file paper_dataset/kto_gpt_paper_translation_chunk300_qwen3_8b_negative/paper_kto_train.jsonl `
+    --output-dir paper_dataset/qwen3_8b_kto_lora_gpt_paper_chunk300_safe384_b1 `
     --max-length 384 `
     --num-train-epochs 1 `
     --learning-rate 5e-7 `
@@ -471,61 +496,61 @@ Qwen 14B KTO LoRA 학습은 아래처럼 더 작게 돌리는 것을 권장합�
     --beta 0.1
 ```
 
-Qwen 14B base test 출력을 만들려면 아래처럼 치세요.
+선택한 모델 base test 출력을 만들려면 아래처럼 치세요.
 
 ```powershell
 & $env:PY -X utf8 run_with_gpu_guard_ascii.py `
   --max-gpu-memory-mib 13500 `
   --poll-seconds 10 `
   --max-violations 1 `
-  --stdout-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base/stdout.log `
-  --stderr-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base/stderr.log `
-  --summary-json paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base/guard_summary.json `
+  --stdout-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base/stdout.log `
+  --stderr-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base/stderr.log `
+  --summary-json paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base/guard_summary.json `
   --cwd . `
   -- `
   $env:PY -X utf8 generate_reference_mt_outputs_qwen3_ascii.py `
     --input-file paper_dataset/gpt_paper_translation_chunk300/reference_test.jsonl `
-    --output-dir paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base `
-    --model-id $env:QWEN_MODEL `
+    --output-dir paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base `
+    --model-id $env:ALT_MODEL `
     --max-input-tokens 640 `
     --max-new-tokens 180 `
     --max-generation-seconds 60 `
     --request-delay 0
 ```
 
-Qwen 14B KTO adapter test 출력을 만들려면 아래처럼 치세요.
+선택한 모델 KTO adapter test 출력을 만들려면 아래처럼 치세요.
 
 ```powershell
 & $env:PY -X utf8 run_with_gpu_guard_ascii.py `
   --max-gpu-memory-mib 13500 `
   --poll-seconds 10 `
   --max-violations 1 `
-  --stdout-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_kto/stdout.log `
-  --stderr-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_kto/stderr.log `
-  --summary-json paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_kto/guard_summary.json `
+  --stdout-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_kto/stdout.log `
+  --stderr-log paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_kto/stderr.log `
+  --summary-json paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_kto/guard_summary.json `
   --cwd . `
   -- `
   $env:PY -X utf8 generate_reference_mt_outputs_qwen3_ascii.py `
     --input-file paper_dataset/gpt_paper_translation_chunk300/reference_test.jsonl `
-    --output-dir paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_kto `
-    --model-id $env:QWEN_MODEL `
-    --adapter-path paper_dataset/qwen3_14b_kto_lora_gpt_paper_chunk300_safe384_b1 `
+    --output-dir paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_kto `
+    --model-id $env:ALT_MODEL `
+    --adapter-path paper_dataset/qwen3_8b_kto_lora_gpt_paper_chunk300_safe384_b1 `
     --max-input-tokens 640 `
     --max-new-tokens 180 `
     --max-generation-seconds 60 `
     --request-delay 0
 ```
 
-Qwen 14B base와 KTO를 비교하려면 아래처럼 치세요.
+선택한 모델 base와 KTO를 비교하려면 아래처럼 치세요.
 
 ```powershell
 & $env:PY -X utf8 evaluate_reference_mt_metrics_ascii.py `
-  --output-prefix paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base_vs_kto/metrics `
-  --system qwen3_14b_base=paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_base/mt_outputs.jsonl `
-  --system qwen3_14b_kto=paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_14b_kto/mt_outputs.jsonl
+  --output-prefix paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base_vs_kto/metrics `
+  --system qwen3_8b_base=paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_base/mt_outputs.jsonl `
+  --system qwen3_8b_kto=paper_dataset/gpt_paper_translation_chunk300_eval_qwen3_8b_kto/mt_outputs.jsonl
 ```
 
-Qwen 14B에서 또 멈추면 아래 순서로 더 줄이세요.
+다른 모델에서 또 멈추면 아래 순서로 더 줄이세요.
 
 - `--max-input-tokens 640`을 `512`로 낮추기
 - `--max-new-tokens 180`을 `140`으로 낮추기
