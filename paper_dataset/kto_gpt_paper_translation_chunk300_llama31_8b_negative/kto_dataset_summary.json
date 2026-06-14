@@ -1,0 +1,16 @@
+{
+  "reference_file": "paper_dataset/gpt_paper_translation_chunk300/reference_train.jsonl",
+  "model_output_file": "paper_dataset/gpt_paper_translation_chunk300_train_outputs_llama31_8b/mt_outputs.jsonl",
+  "output_file": "paper_dataset\\kto_gpt_paper_translation_chunk300_llama31_8b_negative\\paper_kto_train.jsonl",
+  "rows": 598,
+  "positive": 299,
+  "negative": 299,
+  "pairs": 299,
+  "skipped": [],
+  "max_negative_chrf": 70.0,
+  "negative_chrf2pp": {
+    "min": 2.2407,
+    "avg": 17.0382,
+    "max": 66.2216
+  }
+}

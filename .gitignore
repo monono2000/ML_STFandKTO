@@ -1,0 +1,37 @@
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local environments
+.venv/
+venv/
+env/
+
+# Local source PDFs
+data/raw/*.pdf
+data/answer/*.pdf
+data/summary/*.pdf
+
+# Downloaded foundation models
+paper_dataset/models/
+
+# Training artifacts that should not go to normal GitHub
+paper_dataset/**/checkpoint-*/
+paper_dataset/**/*checkpoint*/
+paper_dataset/**/*.safetensors
+paper_dataset/**/*.pt
+paper_dataset/**/*.pth
+paper_dataset/**/optimizer.pt
+paper_dataset/**/scheduler.pt
+paper_dataset/**/rng_state.pth
+paper_dataset/**/training_args.bin
+paper_dataset/**/tokenizer.json
+paper_dataset/**/tokenizer.model
+
+# Logs and smoke-test artifacts
+paper_dataset/**/stdout.log
+paper_dataset/**/stderr.log
+paper_dataset/_smoke*/
+
+# Hugging Face caches
+**/.cache/

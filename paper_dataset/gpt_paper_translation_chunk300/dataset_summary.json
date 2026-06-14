@@ -1,0 +1,133 @@
+{
+  "output_dir": "paper_dataset\\gpt_paper_translation_chunk300",
+  "raw_dir": "data\\raw",
+  "answer_dir": "data\\answer",
+  "max_chars": 300,
+  "records_total": 469,
+  "split_counts": {
+    "train": 299,
+    "valid": 92,
+    "test": 78
+  },
+  "paper_ids": [
+    "paper01",
+    "paper02",
+    "paper03",
+    "paper05",
+    "paper08",
+    "paper09"
+  ],
+  "valid_papers": [
+    "paper08"
+  ],
+  "test_papers": [
+    "paper09"
+  ],
+  "skipped": [
+    {
+      "paper_id": "paper06",
+      "reason": "missing_translation_pdf"
+    },
+    {
+      "paper_id": "paper10",
+      "reason": "repetitive_or_summary_style_translation",
+      "records": 110,
+      "unique_reference_prefix_ratio": 0.2455
+    }
+  ],
+  "papers": [
+    {
+      "paper_id": "paper01",
+      "raw_pdf": "data\\raw\\paper01.pdf",
+      "translation_pdf": "data\\answer\\paper01_translation.pdf",
+      "source_pages": 10,
+      "target_page_groups": 10,
+      "common_pages": 10,
+      "records": 60,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper02",
+      "raw_pdf": "data\\raw\\paper02.pdf",
+      "translation_pdf": "data\\answer\\paper02_translation.pdf",
+      "source_pages": 9,
+      "target_page_groups": 9,
+      "common_pages": 9,
+      "records": 72,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper03",
+      "raw_pdf": "data\\raw\\paper03.pdf",
+      "translation_pdf": "data\\answer\\paper03_translation.pdf",
+      "source_pages": 10,
+      "target_page_groups": 10,
+      "common_pages": 10,
+      "records": 76,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper05",
+      "raw_pdf": "data\\raw\\paper05.pdf",
+      "translation_pdf": "data\\answer\\paper05_translation.pdf",
+      "source_pages": 13,
+      "target_page_groups": 13,
+      "common_pages": 13,
+      "records": 91,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper08",
+      "raw_pdf": "data\\raw\\paper08.pdf",
+      "translation_pdf": "data\\answer\\paper08_translation.pdf",
+      "source_pages": 16,
+      "target_page_groups": 16,
+      "common_pages": 16,
+      "records": 92,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper09",
+      "raw_pdf": "data\\raw\\paper09.pdf",
+      "translation_pdf": "data\\answer\\paper09_translation.pdf",
+      "source_pages": 12,
+      "target_page_groups": 12,
+      "common_pages": 12,
+      "records": 78,
+      "accepted": true,
+      "unique_reference_prefix_ratio": 1.0,
+      "skipped_pages": []
+    },
+    {
+      "paper_id": "paper10",
+      "raw_pdf": "data\\raw\\paper10.pdf",
+      "translation_pdf": "data\\answer\\paper10_translation.pdf",
+      "source_pages": 95,
+      "target_page_groups": 96,
+      "common_pages": 95,
+      "records": 110,
+      "accepted": false,
+      "unique_reference_prefix_ratio": 0.2455,
+      "skipped_pages": [
+        {
+          "page": 1,
+          "reason": "too_short_or_no_hangul",
+          "source_chars": 3025,
+          "target_chars": 3048
+        }
+      ]
+    }
+  ],
+  "avg_source_chars": 453.61,
+  "avg_reference_chars": 333.62
+}
