@@ -25,6 +25,28 @@ def patch_windows_ssl_store_issue():
     ssl.create_default_context = create_default_context
 
 
+def patch_transformers_masking_utils_for_remote_code():
+    try:
+        import transformers.masking_utils as masking_utils
+    except Exception:
+        return
+
+    original = masking_utils.create_causal_mask
+    if getattr(original, "_stf_kto_compat", False):
+        return
+
+    def compat_create_causal_mask(*args, **kwargs):
+        if "input_embeds" in kwargs and "inputs_embeds" not in kwargs:
+            kwargs["inputs_embeds"] = kwargs.pop("input_embeds")
+        else:
+            kwargs.pop("input_embeds", None)
+        kwargs.pop("cache_position", None)
+        return original(*args, **kwargs)
+
+    compat_create_causal_mask._stf_kto_compat = True
+    masking_utils.create_causal_mask = compat_create_causal_mask
+
+
 def normalize_text(text: str) -> str:
     text = str(text or "")
     text = text.replace("\ufeff", "").replace("\u00a0", " ")
@@ -70,4 +92,3 @@ Requirements:
 English:
 {source}
 """.strip()
-

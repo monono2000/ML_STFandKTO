@@ -9,6 +9,7 @@ import torch
 from translation_experiment_utils import (
     build_reference_translation_prompt,
     normalize_text,
+    patch_transformers_masking_utils_for_remote_code,
     patch_windows_ssl_store_issue,
     read_jsonl,
     write_json,
@@ -16,6 +17,7 @@ from translation_experiment_utils import (
 
 
 patch_windows_ssl_store_issue()
+patch_transformers_masking_utils_for_remote_code()
 
 from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
 from torch.nn.utils.rnn import pad_sequence

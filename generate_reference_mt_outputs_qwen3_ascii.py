@@ -16,6 +16,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from translation_experiment_utils import (
     build_reference_translation_prompt,
     normalize_text,
+    patch_transformers_masking_utils_for_remote_code,
     read_jsonl,
 )
 
@@ -25,28 +26,6 @@ try:
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
-
-
-def patch_transformers_masking_utils_for_remote_code():
-    try:
-        import transformers.masking_utils as masking_utils
-    except Exception:
-        return
-
-    original = masking_utils.create_causal_mask
-    if getattr(original, "_stf_kto_compat", False):
-        return
-
-    def compat_create_causal_mask(*args, **kwargs):
-        if "input_embeds" in kwargs and "inputs_embeds" not in kwargs:
-            kwargs["inputs_embeds"] = kwargs.pop("input_embeds")
-        else:
-            kwargs.pop("input_embeds", None)
-        kwargs.pop("cache_position", None)
-        return original(*args, **kwargs)
-
-    compat_create_causal_mask._stf_kto_compat = True
-    masking_utils.create_causal_mask = compat_create_causal_mask
 
 
 patch_transformers_masking_utils_for_remote_code()

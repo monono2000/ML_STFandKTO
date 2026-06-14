@@ -28,6 +28,10 @@ def patch_windows_ssl_store_issue():
 
 patch_windows_ssl_store_issue()
 
+from translation_experiment_utils import patch_transformers_masking_utils_for_remote_code
+
+patch_transformers_masking_utils_for_remote_code()
+
 import torch
 from datasets import Dataset
 from peft import LoraConfig, PeftModel
