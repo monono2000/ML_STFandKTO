@@ -20,24 +20,25 @@
 
 요약 PDF도 `data/summary`에 보관되어 있지만, 현재 번역 학습/평가에는 사용하지 않습니다.
 
-## 1. 먼저 PowerShell에서 여기로 이동하세요
+## 1. 먼저 PowerShell에서 프로젝트 폴더로 이동하세요
 
 ```powershell
-cd "C:\Users\dhkdd\Desktop\전형준_데이터셋 생성"
+cd path\to\stf_kto
 ```
 
 이후 명령어는 전부 이 폴더에서 실행한다고 보면 됩니다.
 
 ## 2. 가상환경 준비
 
-이미 사용하던 `qwen14b` 환경을 그대로 쓰려면 아래만 치세요.
+이미 만들어둔 conda 환경을 쓰려면 아래처럼 실행하세요. 환경 이름은 본인 PC에 맞게 바꾸면 됩니다.
 
 ```powershell
-$env:PY="C:\Users\dhkdd\anaconda3\envs\qwen14b\python.exe"
+conda activate paper-kto
+$env:PY=(Get-Command python).Source
 & $env:PY -X utf8 --version
 ```
 
-새 가상환경을 만들고 싶으면 아래처럼 치세요.
+새 가상환경을 만들고 싶으면 아래처럼 치세요. 이후 README의 모든 Python 명령은 `$env:PY`를 사용합니다.
 
 ```powershell
 conda create -n paper-kto python=3.11 -y
