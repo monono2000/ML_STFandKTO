@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sacrebleu.metrics import CHRF
 
-from translation_experiment_utils import build_reference_translation_prompt, normalize_text
+from translation_experiment_utils import build_reference_task_prompt, normalize_text
 
 
 def read_jsonl(path: Path):
@@ -29,10 +29,11 @@ def write_json(obj, path: Path):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def make_kto_row(base_row, completion, label, role, chrf_score=None):
+def make_kto_row(base_row, completion, label, role, default_task: str, chrf_score=None):
     source = normalize_text(base_row["source"])
     completion = normalize_text(completion)
-    prompt = build_reference_translation_prompt(source)
+    task = normalize_text(base_row.get("task", "")) or default_task
+    prompt = build_reference_task_prompt(source, task)
     row = {
         "conversations": [
             {"from": "human", "value": prompt},
@@ -40,7 +41,7 @@ def make_kto_row(base_row, completion, label, role, chrf_score=None):
         ],
         "kto_tag": bool(label),
         "sample_role": role,
-        "task": "translation",
+        "task": task,
         "sample_id": f"{base_row['sample_id']}_{role}",
         "original_sample_id": base_row["sample_id"],
         "dataset": base_row.get("dataset", "gpt_paper_translation"),
@@ -63,6 +64,7 @@ def main():
     parser.add_argument("--reference-file", default="paper_dataset/gpt_paper_translation/reference_train.jsonl")
     parser.add_argument("--model-output-file", default="paper_dataset/gpt_paper_translation_train_outputs_sft/mt_outputs.jsonl")
     parser.add_argument("--output-dir", default="paper_dataset/kto_gpt_paper_translation_sft_negative")
+    parser.add_argument("--task", choices=["translation", "summary"], default="translation")
     parser.add_argument("--max-negative-chrf", type=float, default=70.0)
     parser.add_argument("--min-reference-chars", type=int, default=80)
     parser.add_argument("--min-prediction-chars", type=int, default=50)
@@ -105,8 +107,8 @@ def main():
             continue
 
         scores.append(score)
-        kto_rows.append(make_kto_row(reference, positive, True, "positive"))
-        kto_rows.append(make_kto_row(reference, negative, False, "negative", chrf_score=score))
+        kto_rows.append(make_kto_row(reference, positive, True, "positive", args.task))
+        kto_rows.append(make_kto_row(reference, negative, False, "negative", args.task, chrf_score=score))
 
     output_path = output_dir / "paper_kto_train.jsonl"
     write_jsonl(kto_rows, output_path)
@@ -117,6 +119,7 @@ def main():
         "reference_file": args.reference_file,
         "model_output_file": args.model_output_file,
         "output_file": str(output_path),
+        "task": args.task,
         "rows": len(kto_rows),
         "positive": positives,
         "negative": negatives,

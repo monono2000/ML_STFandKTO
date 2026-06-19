@@ -7,8 +7,9 @@ from pathlib import Path
 import torch
 
 from translation_experiment_utils import (
-    build_reference_translation_prompt,
+    build_reference_task_prompt,
     normalize_text,
+    patch_exaone_embedding_accessors,
     patch_transformers_masking_utils_for_remote_code,
     patch_windows_ssl_store_issue,
     read_jsonl,
@@ -61,13 +62,17 @@ def apply_chat_template(tokenizer, prompt: str) -> str:
         )
 
 
-def build_feature(row, tokenizer, max_length: int):
+def task_for_row(row, default_task: str) -> str:
+    return normalize_text(row.get("task", "")) or default_task
+
+
+def build_feature(row, tokenizer, max_length: int, default_task: str):
     source = normalize_text(row.get("source", ""))
     reference = normalize_text(row.get("reference", ""))
     if not source or not reference:
         return None, "empty_source_or_reference"
 
-    prompt = build_reference_translation_prompt(source)
+    prompt = build_reference_task_prompt(source, task_for_row(row, default_task))
     prompt_text = apply_chat_template(tokenizer, prompt)
     eos = tokenizer.eos_token or ""
     full_text = prompt_text + reference + eos
@@ -101,7 +106,15 @@ def build_feature(row, tokenizer, max_length: int):
 
 
 class TranslationSFTDataset(TorchDataset):
-    def __init__(self, rows, tokenizer, max_length: int, max_rows: int, seed: int):
+    def __init__(
+        self,
+        rows,
+        tokenizer,
+        max_length: int,
+        max_rows: int,
+        seed: int,
+        default_task: str,
+    ):
         selected = list(rows)
         if max_rows and max_rows > 0 and len(selected) > max_rows:
             random.Random(seed).shuffle(selected)
@@ -110,7 +123,7 @@ class TranslationSFTDataset(TorchDataset):
         self.features = []
         self.skipped = []
         for row in selected:
-            feature, reason = build_feature(row, tokenizer, max_length)
+            feature, reason = build_feature(row, tokenizer, max_length, default_task)
             if feature is None:
                 self.skipped.append(
                     {
@@ -185,6 +198,7 @@ def load_model_and_tokenizer(args):
         local_files_only=True,
     )
     model.config.use_cache = False
+    model = patch_exaone_embedding_accessors(model)
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 
     if args.adapter_path:
@@ -214,6 +228,7 @@ def main():
     parser.add_argument("--train-file", default="paper_dataset/gpt_paper_translation_chunk300/reference_train.jsonl")
     parser.add_argument("--valid-file", default="paper_dataset/gpt_paper_translation_chunk300/reference_valid.jsonl")
     parser.add_argument("--output-dir", default="paper_dataset/llama31_8b_sft_lora_gpt_paper_chunk300_safe512_b2")
+    parser.add_argument("--task", choices=["translation", "summary"], default="translation")
     parser.add_argument("--max-length", type=int, default=512)
     parser.add_argument("--num-train-epochs", type=float, default=1.0)
     parser.add_argument("--learning-rate", type=float, default=1e-5)
@@ -252,6 +267,7 @@ def main():
         max_length=args.max_length,
         max_rows=args.max_train_rows,
         seed=args.seed,
+        default_task=args.task,
     )
     valid_dataset = None
     if not args.no_eval:
@@ -261,6 +277,7 @@ def main():
             max_length=args.max_length,
             max_rows=args.max_valid_rows,
             seed=args.seed + 1,
+            default_task=args.task,
         )
         if len(valid_dataset) == 0:
             valid_dataset = None
@@ -274,6 +291,7 @@ def main():
         "train_file": args.train_file,
         "valid_file": args.valid_file,
         "output_dir": str(output_dir),
+        "task": args.task,
         "max_length": args.max_length,
         "train_rows_raw": len(train_raw),
         "train_rows_used": len(train_dataset),

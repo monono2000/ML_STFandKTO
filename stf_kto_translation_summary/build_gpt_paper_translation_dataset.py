@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import math
 import re
@@ -14,6 +15,10 @@ TARGET_START_RE = re.compile(r"^\s*(초록|abstract|1[\.\s]+서론|1[\.\s]+intro
 EMAIL_RE = re.compile(r"\S+@\S+")
 ARXIV_RE = re.compile(r"^\s*arxiv:\S+", re.IGNORECASE)
 ONLY_SYMBOLS_RE = re.compile(r"^[\W_]+$")
+SUMMARY_STYLE_RE = re.compile(
+    r"(한\s*문단\s*핵심\s*요약|핵심\s*요약|gold\s+summary|한국어\s*gold\s*summary|정답\s*요약본|한국어\s*요약본)",
+    re.IGNORECASE,
+)
 
 
 def normalize_space(text: str) -> str:
@@ -240,9 +245,29 @@ def contains_hangul(text: str) -> bool:
     return bool(re.search(r"[가-힣]", text))
 
 
+def hangul_ratio(text: str) -> float:
+    compact = re.sub(r"\s+", "", str(text or ""))
+    if not compact:
+        return 0.0
+    return len(re.findall(r"[가-힣]", compact)) / len(compact)
+
+
+def target_source_ratio(source: str, target: str) -> float:
+    return len(target) / max(len(source), 1)
+
+
+def looks_like_summary_text(text: str) -> bool:
+    head = normalize_space(text)[:1000]
+    if SUMMARY_STYLE_RE.search(head):
+        return True
+    return "논문 제목" in head and ("한 문단" in head or "핵심 요약" in head)
+
+
 def is_bad_translation_pair(source: str, target: str) -> bool:
     source_lower = source.lower()
     target_lower = target.lower()
+    if looks_like_summary_text(target):
+        return True
     if "이 페이지" in target[:300]:
         return True
     if "title, author list" in target_lower[:500] or "table of contents" in target_lower[:500]:
@@ -256,14 +281,71 @@ def is_bad_translation_pair(source: str, target: str) -> bool:
     return False
 
 
-def make_records_for_paper(paper_id: str, source_pages, target_pages, max_chars):
+def get_pair_filter_reason(
+    source: str,
+    target: str,
+    min_source_chars: int,
+    min_reference_chars: int,
+    min_reference_hangul_ratio: float,
+    min_target_source_ratio: float,
+    max_target_source_ratio: float,
+):
+    if len(source) < min_source_chars:
+        return "source_too_short"
+    if len(target) < min_reference_chars:
+        return "reference_too_short"
+    if not contains_hangul(target):
+        return "reference_no_hangul"
+    ratio = target_source_ratio(source, target)
+    if ratio < min_target_source_ratio:
+        return "reference_too_short_vs_source"
+    if ratio > max_target_source_ratio:
+        return "reference_too_long_vs_source"
+    if hangul_ratio(target) < min_reference_hangul_ratio:
+        return "reference_low_hangul_ratio"
+    if is_bad_translation_pair(source, target):
+        return "bad_or_summary_style_pair"
+    return ""
+
+
+def count_skip_reasons(skipped_items):
+    counts = {}
+    for item in skipped_items:
+        reason = item.get("reason", "unknown")
+        counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
+def make_records_for_paper(
+    paper_id: str,
+    source_pages,
+    target_pages,
+    max_chars,
+    min_source_chars: int,
+    min_reference_chars: int,
+    min_reference_hangul_ratio: float,
+    min_target_source_ratio: float,
+    max_target_source_ratio: float,
+    dedupe_references: bool,
+):
     records = []
     skipped_pages = []
     common_pages = sorted(set(source_pages) & set(target_pages))
+    seen_references = set()
 
     for page_number in common_pages:
         source = normalize_space(source_pages[page_number])
         target = normalize_space(target_pages[page_number])
+        if looks_like_summary_text(target):
+            skipped_pages.append(
+                {
+                    "page": page_number,
+                    "reason": "summary_style_page",
+                    "source_chars": len(source),
+                    "target_chars": len(target),
+                }
+            )
+            continue
         if len(source) < 120 or len(target) < 80 or not contains_hangul(target):
             skipped_pages.append(
                 {
@@ -283,10 +365,43 @@ def make_records_for_paper(paper_id: str, source_pages, target_pages, max_chars)
         for chunk_index in range(usable):
             source_chunk = normalize_space(source_chunks[chunk_index])
             target_chunk = normalize_space(target_chunks[chunk_index])
-            if len(source_chunk) < 80 or len(target_chunk) < 60 or not contains_hangul(target_chunk):
+            reason = get_pair_filter_reason(
+                source_chunk,
+                target_chunk,
+                min_source_chars=min_source_chars,
+                min_reference_chars=min_reference_chars,
+                min_reference_hangul_ratio=min_reference_hangul_ratio,
+                min_target_source_ratio=min_target_source_ratio,
+                max_target_source_ratio=max_target_source_ratio,
+            )
+            if reason:
+                skipped_pages.append(
+                    {
+                        "page": page_number,
+                        "chunk_index": chunk_index + 1,
+                        "reason": reason,
+                        "source_chars": len(source_chunk),
+                        "target_chars": len(target_chunk),
+                        "target_source_ratio": round(
+                            target_source_ratio(source_chunk, target_chunk), 4
+                        ),
+                        "reference_hangul_ratio": round(hangul_ratio(target_chunk), 4),
+                    }
+                )
                 continue
-            if is_bad_translation_pair(source_chunk, target_chunk):
+            reference_key = target_chunk.lower()
+            if dedupe_references and reference_key in seen_references:
+                skipped_pages.append(
+                    {
+                        "page": page_number,
+                        "chunk_index": chunk_index + 1,
+                        "reason": "duplicate_reference_in_paper",
+                        "source_chars": len(source_chunk),
+                        "target_chars": len(target_chunk),
+                    }
+                )
                 continue
+            seen_references.add(reference_key)
             records.append(
                 {
                     "sample_id": f"{paper_id}_p{page_number:03d}_c{chunk_index + 1:02d}",
@@ -324,6 +439,26 @@ def write_json(obj, path: Path):
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
 
+def write_csv(rows, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not rows:
+        path.write_text("", encoding="utf-8")
+        return
+    fieldnames = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def parse_paper_list(value: str):
+    return {item.strip() for item in str(value or "").split(",") if item.strip()}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--raw-dir", default="data/raw")
@@ -332,6 +467,14 @@ def main():
     parser.add_argument("--max-chars", type=int, default=1200)
     parser.add_argument("--valid-ratio", type=float, default=0.15)
     parser.add_argument("--test-ratio", type=float, default=0.15)
+    parser.add_argument("--valid-papers", default="")
+    parser.add_argument("--test-papers", default="")
+    parser.add_argument("--min-source-chars", type=int, default=80)
+    parser.add_argument("--min-reference-chars", type=int, default=60)
+    parser.add_argument("--min-reference-hangul-ratio", type=float, default=0.10)
+    parser.add_argument("--min-target-source-ratio", type=float, default=0.25)
+    parser.add_argument("--max-target-source-ratio", type=float, default=2.75)
+    parser.add_argument("--keep-duplicate-references", action="store_true")
     args = parser.parse_args()
 
     raw_dir = Path(args.raw_dir)
@@ -340,6 +483,7 @@ def main():
 
     all_records = []
     paper_summaries = []
+    quality_rows = []
     skipped = []
 
     for raw_pdf in sorted(raw_dir.glob("paper*.pdf")):
@@ -356,6 +500,12 @@ def main():
             source_pages=source_pages,
             target_pages=target_pages,
             max_chars=args.max_chars,
+            min_source_chars=args.min_source_chars,
+            min_reference_chars=args.min_reference_chars,
+            min_reference_hangul_ratio=args.min_reference_hangul_ratio,
+            min_target_source_ratio=args.min_target_source_ratio,
+            max_target_source_ratio=args.max_target_source_ratio,
+            dedupe_references=not args.keep_duplicate_references,
         )
         unique_ratio = unique_reference_prefix_ratio(records)
         accepted = not (len(records) >= 10 and unique_ratio < 0.70)
@@ -384,16 +534,60 @@ def main():
                 "skipped_pages": skipped_pages[:20],
             }
         )
+        quality_rows.append(
+            {
+                "paper_id": paper_id,
+                "accepted": accepted,
+                "source_pages": len(source_pages),
+                "target_page_groups": len(target_pages),
+                "common_pages": len(set(source_pages) & set(target_pages)),
+                "target_source_page_ratio": round(
+                    len(target_pages) / max(len(source_pages), 1), 4
+                ),
+                "records": len(records),
+                "unique_reference_prefix_ratio": round(unique_ratio, 4),
+                "skipped_items": len(skipped_pages),
+                "skip_reason_counts": json.dumps(
+                    count_skip_reasons(skipped_pages),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                "raw_pdf": str(raw_pdf),
+                "translation_pdf": str(translation_pdf),
+            }
+        )
 
     all_records.sort(key=lambda row: (row["paper_id"], row["page_number"], row["chunk_index"]))
 
     paper_ids = sorted({row["paper_id"] for row in all_records})
     n_papers = len(paper_ids)
-    n_test = max(1, round(n_papers * args.test_ratio)) if n_papers else 0
-    n_valid = max(1, round(n_papers * args.valid_ratio)) if n_papers > 2 else 0
+    requested_valid_papers = parse_paper_list(args.valid_papers)
+    requested_test_papers = parse_paper_list(args.test_papers)
+    if requested_valid_papers & requested_test_papers:
+        raise ValueError(
+            "valid-papers and test-papers overlap: "
+            + ",".join(sorted(requested_valid_papers & requested_test_papers))
+        )
 
-    test_papers = set(paper_ids[-n_test:])
-    valid_papers = set(paper_ids[-(n_test + n_valid) : -n_test]) if n_valid else set()
+    if requested_valid_papers or requested_test_papers:
+        available_papers = set(paper_ids)
+        missing_requested = sorted(
+            (requested_valid_papers | requested_test_papers) - available_papers
+        )
+        if missing_requested:
+            skipped.append(
+                {
+                    "reason": "requested_split_papers_missing_after_filter",
+                    "paper_ids": missing_requested,
+                }
+            )
+        valid_papers = requested_valid_papers & available_papers
+        test_papers = requested_test_papers & available_papers
+    else:
+        n_test = max(1, round(n_papers * args.test_ratio)) if n_papers else 0
+        n_valid = max(1, round(n_papers * args.valid_ratio)) if n_papers > 2 else 0
+        test_papers = set(paper_ids[-n_test:])
+        valid_papers = set(paper_ids[-(n_test + n_valid) : -n_test]) if n_valid else set()
 
     split_counts = {"train": 0, "valid": 0, "test": 0}
     for row in all_records:
@@ -420,6 +614,14 @@ def main():
         "raw_dir": str(raw_dir),
         "answer_dir": str(answer_dir),
         "max_chars": args.max_chars,
+        "filters": {
+            "min_source_chars": args.min_source_chars,
+            "min_reference_chars": args.min_reference_chars,
+            "min_reference_hangul_ratio": args.min_reference_hangul_ratio,
+            "min_target_source_ratio": args.min_target_source_ratio,
+            "max_target_source_ratio": args.max_target_source_ratio,
+            "dedupe_references": not args.keep_duplicate_references,
+        },
         "records_total": len(all_records),
         "split_counts": split_counts,
         "paper_ids": paper_ids,
@@ -435,6 +637,8 @@ def main():
         ),
     }
     write_json(summary, output_dir / "dataset_summary.json")
+    write_json({"papers": quality_rows}, output_dir / "dataset_quality_report.json")
+    write_csv(quality_rows, output_dir / "dataset_quality_report.csv")
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 

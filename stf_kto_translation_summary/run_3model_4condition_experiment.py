@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -6,8 +7,13 @@ from pathlib import Path
 
 
 PYTHON = sys.executable
-EXP_DIR = Path("paper_dataset/exp_3models_4conditions")
-REFERENCE_DIR = Path("paper_dataset/gpt_paper_translation_chunk300")
+EXP_DIR = Path(os.environ.get("STF_KTO_EXP_DIR", "paper_dataset/exp_new_3models_4conditions"))
+REFERENCE_DIR = Path(
+    os.environ.get(
+        "STF_KTO_REFERENCE_DIR",
+        "paper_dataset/gpt_paper_translation_chunk300_expanded_clean",
+    )
+)
 TRAIN_FILE = REFERENCE_DIR / "reference_train.jsonl"
 TEST_FILE = REFERENCE_DIR / "reference_test.jsonl"
 
@@ -18,6 +24,7 @@ MAX_INPUT_TOKENS = 640
 MAX_NEW_TOKENS = 180
 MAX_GENERATION_SECONDS = 60
 TRAIN_MAX_LENGTH = 512
+KTO_MAX_LENGTH = 256
 
 MODELS = [
     {
@@ -260,15 +267,15 @@ def train_kto(model_path: str, train_file: Path, output_dir: Path, step_name: st
         "--output-dir",
         str(output_dir),
         "--max-length",
-        str(TRAIN_MAX_LENGTH),
+        str(KTO_MAX_LENGTH),
         "--num-train-epochs",
         "1",
         "--learning-rate",
         "5e-7",
         "--per-device-train-batch-size",
-        "1",
+        "2",
         "--gradient-accumulation-steps",
-        "16",
+        "8",
         "--logging-steps",
         "5",
         "--save-steps",
@@ -305,6 +312,22 @@ def evaluate_all(system_paths):
     run_command(command, "final_metrics")
 
 
+def write_experiment_summary():
+    command = [
+        PYTHON,
+        "-X",
+        "utf8",
+        "summarize_experiment.py",
+        "--experiment-dir",
+        str(EXP_DIR),
+    ]
+    log("START experiment_summary")
+    result = subprocess.run(command, cwd=Path.cwd(), text=True)
+    log(f"END experiment_summary exit_code={result.returncode}")
+    if result.returncode != 0:
+        log("WARNING experiment_summary failed; experiment outputs were left intact")
+
+
 def run_model(model):
     name = model["name"]
     model_path = model["path"]
@@ -317,8 +340,8 @@ def run_model(model):
     sft_eval = model_dir / "sft_eval"
     sft_train_outputs = model_dir / "sft_train_outputs"
     kto_base_data = model_dir / "kto_base_negative"
-    kto_adapter = model_dir / "kto_adapter"
-    kto_eval = model_dir / "kto_eval"
+    kto_adapter = model_dir / "kto_only_adapter"
+    kto_eval = model_dir / "kto_only_eval"
     sft_kto_data = model_dir / "kto_sft_negative"
     sft_kto_adapter = model_dir / "sft_kto_adapter"
     sft_kto_eval = model_dir / "sft_kto_eval"
@@ -376,6 +399,7 @@ def main():
     for model in MODELS:
         system_paths.extend(run_model(model))
     evaluate_all(system_paths)
+    write_experiment_summary()
     log("Experiment complete")
 
 

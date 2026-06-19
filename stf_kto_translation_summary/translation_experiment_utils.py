@@ -1,6 +1,7 @@
 import json
 import re
 import ssl
+import types
 from pathlib import Path
 
 import certifi
@@ -45,6 +46,41 @@ def patch_transformers_masking_utils_for_remote_code():
 
     compat_create_causal_mask._stf_kto_compat = True
     masking_utils.create_causal_mask = compat_create_causal_mask
+
+
+def patch_exaone_embedding_accessors(model):
+    if "Exaone" not in type(model).__name__:
+        return model
+    if not hasattr(model, "transformer") or not hasattr(model.transformer, "wte"):
+        return model
+
+    def get_input_embeddings(self):
+        if hasattr(self, "transformer") and hasattr(self.transformer, "wte"):
+            return self.transformer.wte
+        return self.wte
+
+    def set_input_embeddings(self, value):
+        if hasattr(self, "transformer"):
+            self.transformer.wte = value
+        else:
+            self.wte = value
+
+    def get_output_embeddings(self):
+        return getattr(self, "lm_head", None)
+
+    def set_output_embeddings(self, value):
+        self.lm_head = value
+
+    model.get_input_embeddings = types.MethodType(get_input_embeddings, model)
+    model.set_input_embeddings = types.MethodType(set_input_embeddings, model)
+    if hasattr(model, "lm_head"):
+        model.get_output_embeddings = types.MethodType(get_output_embeddings, model)
+        model.set_output_embeddings = types.MethodType(set_output_embeddings, model)
+
+    transformer = model.transformer
+    transformer.get_input_embeddings = types.MethodType(get_input_embeddings, transformer)
+    transformer.set_input_embeddings = types.MethodType(set_input_embeddings, transformer)
+    return model
 
 
 def normalize_text(text: str) -> str:
@@ -92,3 +128,28 @@ Requirements:
 English:
 {source}
 """.strip()
+
+
+def build_reference_summary_prompt(source: str) -> str:
+    source = normalize_text(source)
+    return f"""
+Summarize the following English research paper excerpt in Korean.
+
+Requirements:
+- Return only the Korean summary.
+- Preserve key methods, datasets, metrics, numbers, model names, and limitations.
+- Use a concise Korean academic style.
+- Do not add claims that are not supported by the source.
+
+English paper excerpt:
+{source}
+""".strip()
+
+
+def build_reference_task_prompt(source: str, task: str = "translation") -> str:
+    task = normalize_text(task).lower() or "translation"
+    if task == "translation":
+        return build_reference_translation_prompt(source)
+    if task == "summary":
+        return build_reference_summary_prompt(source)
+    raise ValueError(f"Unsupported task: {task}")

@@ -1,4 +1,5 @@
 import argparse
+import inspect
 import json
 import random
 import ssl
@@ -28,7 +29,10 @@ def patch_windows_ssl_store_issue():
 
 patch_windows_ssl_store_issue()
 
-from translation_experiment_utils import patch_transformers_masking_utils_for_remote_code
+from translation_experiment_utils import (
+    patch_exaone_embedding_accessors,
+    patch_transformers_masking_utils_for_remote_code,
+)
 
 patch_transformers_masking_utils_for_remote_code()
 
@@ -36,7 +40,10 @@ import torch
 from datasets import Dataset
 from peft import LoraConfig, PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from trl.experimental.kto import KTOConfig, KTOTrainer
+try:
+    from trl import KTOConfig, KTOTrainer
+except ImportError:
+    from trl.trainer import KTOConfig, KTOTrainer
 
 
 def load_kto_jsonl(path: Path):
@@ -60,7 +67,7 @@ def extract_prompt_completion(row):
     return prompt, completion
 
 
-def to_unpaired_rows(rows, tokenizer, max_length):
+def to_unpaired_rows(rows, tokenizer, max_length, skip_overlength):
     output = []
     skipped = []
 
@@ -72,7 +79,7 @@ def to_unpaired_rows(rows, tokenizer, max_length):
 
         label = bool(row.get("kto_tag", False))
         token_count = len(tokenizer(prompt + completion, add_special_tokens=False)["input_ids"])
-        if max_length and token_count > max_length:
+        if skip_overlength and max_length and token_count > max_length:
             skipped.append(
                 {
                     "sample_id": row.get("sample_id", ""),
@@ -126,6 +133,34 @@ def save_json(obj, path: Path):
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
 
+def ensure_warnings_issued(model):
+    """Keep TRL 0.24 KTOTrainer compatible with PEFT-wrapped Transformers 5 models."""
+    shared_state = {}
+    pending = [model]
+    seen = set()
+
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+
+        try:
+            current.warnings_issued = shared_state
+        except Exception:
+            pass
+
+        for attr in ("base_model", "model"):
+            try:
+                child = getattr(current, attr)
+            except Exception:
+                child = None
+            if child is not None and id(child) not in seen:
+                pending.append(child)
+
+    return model
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-id", default="paper_dataset/models/Qwen3-14B")
@@ -146,11 +181,16 @@ def main():
     parser.add_argument("--max-train-rows", type=int, default=0)
     parser.add_argument("--max-valid-rows", type=int, default=0)
     parser.add_argument("--no-eval", action="store_true")
+    parser.add_argument("--skip-overlength", action="store_true")
     parser.add_argument("--lora-r", type=int, default=16)
     parser.add_argument("--lora-alpha", type=int, default=32)
     parser.add_argument("--precompute-ref-log-probs", action="store_true")
     parser.add_argument("--precompute-ref-batch-size", type=int, default=1)
     parser.add_argument("--beta", type=float, default=0.1)
+    parser.add_argument("--desirable-weight", type=float, default=1.0)
+    parser.add_argument("--undesirable-weight", type=float, default=1.0)
+    parser.add_argument("--max-prompt-length", type=int, default=0)
+    parser.add_argument("--max-completion-length", type=int, default=0)
     parser.add_argument(
         "--lora-target-modules",
         default="q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj",
@@ -174,8 +214,18 @@ def main():
 
     train_raw = load_kto_jsonl(Path(args.train_file))
     valid_raw = load_kto_jsonl(Path(args.valid_file))
-    train_rows, train_skipped = to_unpaired_rows(train_raw, tokenizer, args.max_length)
-    valid_rows, valid_skipped = to_unpaired_rows(valid_raw, tokenizer, args.max_length)
+    train_rows, train_skipped = to_unpaired_rows(
+        train_raw,
+        tokenizer,
+        args.max_length,
+        skip_overlength=args.skip_overlength,
+    )
+    valid_rows, valid_skipped = to_unpaired_rows(
+        valid_raw,
+        tokenizer,
+        args.max_length,
+        skip_overlength=args.skip_overlength,
+    )
 
     train_rows, train_limited = limit_balanced_rows(
         train_rows,
@@ -225,6 +275,7 @@ def main():
         local_files_only=True,
     )
     model.config.use_cache = False
+    model = patch_exaone_embedding_accessors(model)
 
     peft_config = None
     if args.adapter_path:
@@ -242,35 +293,48 @@ def main():
                 if item.strip()
             ],
         )
+    model = ensure_warnings_issued(model)
 
+    kto_config_kwargs = {
+        "output_dir": str(output_dir),
+        "max_length": args.max_length,
+        "num_train_epochs": args.num_train_epochs,
+        "learning_rate": args.learning_rate,
+        "per_device_train_batch_size": args.per_device_train_batch_size,
+        "per_device_eval_batch_size": 1,
+        "gradient_accumulation_steps": args.gradient_accumulation_steps,
+        "gradient_checkpointing": True,
+        "optim": "paged_adamw_8bit",
+        "bf16": True,
+        "fp16": False,
+        "logging_steps": args.logging_steps,
+        "save_steps": args.save_steps,
+        "save_total_limit": args.save_total_limit,
+        "save_strategy": "steps",
+        "eval_strategy": "steps" if eval_dataset is not None else "no",
+        "eval_steps": args.save_steps if eval_dataset is not None else None,
+        "precompute_ref_log_probs": bool(args.precompute_ref_log_probs),
+        "precompute_ref_batch_size": args.precompute_ref_batch_size,
+        "report_to": "none",
+        "remove_unused_columns": False,
+        "dataset_num_proc": None,
+        "beta": args.beta,
+        "desirable_weight": args.desirable_weight,
+        "undesirable_weight": args.undesirable_weight,
+        "seed": args.seed,
+        "data_seed": args.seed,
+    }
+    if args.max_prompt_length and args.max_prompt_length > 0:
+        kto_config_kwargs["max_prompt_length"] = args.max_prompt_length
+    if args.max_completion_length and args.max_completion_length > 0:
+        kto_config_kwargs["max_completion_length"] = args.max_completion_length
+    supported_kto_args = set(inspect.signature(KTOConfig.__init__).parameters)
     kto_args = KTOConfig(
-        output_dir=str(output_dir),
-        max_length=args.max_length,
-        num_train_epochs=args.num_train_epochs,
-        learning_rate=args.learning_rate,
-        per_device_train_batch_size=args.per_device_train_batch_size,
-        per_device_eval_batch_size=1,
-        gradient_accumulation_steps=args.gradient_accumulation_steps,
-        gradient_checkpointing=True,
-        optim="paged_adamw_8bit",
-        bf16=True,
-        fp16=False,
-        logging_steps=args.logging_steps,
-        save_steps=args.save_steps,
-        save_total_limit=args.save_total_limit,
-        save_strategy="steps",
-        eval_strategy="steps" if eval_dataset is not None else "no",
-        eval_steps=args.save_steps if eval_dataset is not None else None,
-        precompute_ref_log_probs=bool(args.precompute_ref_log_probs),
-        precompute_ref_batch_size=args.precompute_ref_batch_size,
-        report_to="none",
-        remove_unused_columns=False,
-        dataset_num_proc=None,
-        beta=args.beta,
-        desirable_weight=1.0,
-        undesirable_weight=1.0,
-        seed=args.seed,
-        data_seed=args.seed,
+        **{
+            key: value
+            for key, value in kto_config_kwargs.items()
+            if key in supported_kto_args
+        }
     )
 
     summary = {
@@ -300,11 +364,16 @@ def main():
         "max_train_rows": args.max_train_rows,
         "max_valid_rows": args.max_valid_rows,
         "no_eval": bool(args.no_eval),
+        "skip_overlength": bool(args.skip_overlength),
         "lora_r": args.lora_r,
         "lora_alpha": args.lora_alpha,
         "precompute_ref_log_probs": bool(args.precompute_ref_log_probs),
         "precompute_ref_batch_size": args.precompute_ref_batch_size,
         "beta": args.beta,
+        "desirable_weight": args.desirable_weight,
+        "undesirable_weight": args.undesirable_weight,
+        "max_prompt_length": args.max_prompt_length,
+        "max_completion_length": args.max_completion_length,
         "lora_target_modules": [
             item.strip()
             for item in args.lora_target_modules.split(",")

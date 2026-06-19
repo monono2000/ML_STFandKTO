@@ -14,8 +14,9 @@ from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 from translation_experiment_utils import (
-    build_reference_translation_prompt,
+    build_reference_task_prompt,
     normalize_text,
+    patch_exaone_embedding_accessors,
     patch_transformers_masking_utils_for_remote_code,
     read_jsonl,
 )
@@ -81,6 +82,7 @@ def load_model(model_id: str, adapter_path: str):
         trust_remote_code=True,
         local_files_only=True,
     )
+    model = patch_exaone_embedding_accessors(model)
     if adapter_path:
         model = PeftModel.from_pretrained(model, adapter_path, is_trainable=False)
     model.eval()
@@ -111,8 +113,8 @@ def apply_chat_template(tokenizer, prompt: str):
 
 
 @torch.inference_mode()
-def generate_one(tokenizer, model, source, max_input_tokens, max_new_tokens, max_generation_seconds):
-    prompt = build_reference_translation_prompt(source)
+def generate_one(tokenizer, model, source, task, max_input_tokens, max_new_tokens, max_generation_seconds):
+    prompt = build_reference_task_prompt(source, task)
     chat_text = apply_chat_template(tokenizer, prompt)
     inputs = tokenizer(
         chat_text,
@@ -148,6 +150,7 @@ def main():
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--model-id", default="paper_dataset/models/Qwen3-14B")
     parser.add_argument("--adapter-path", default="")
+    parser.add_argument("--task", choices=["translation", "summary"], default="translation")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--start-index", type=int, default=0)
     parser.add_argument("--max-input-tokens", type=int, default=1024)
@@ -176,10 +179,12 @@ def main():
             if sample_id in existing:
                 continue
             try:
+                row_task = normalize_text(row.get("task", "")) or args.task
                 prediction = generate_one(
                     tokenizer=tokenizer,
                     model=model,
                     source=row["source"],
+                    task=row_task,
                     max_input_tokens=args.max_input_tokens,
                     max_new_tokens=args.max_new_tokens,
                     max_generation_seconds=args.max_generation_seconds,
@@ -201,6 +206,7 @@ def main():
                 "source": normalize_text(row.get("source", "")),
                 "reference": normalize_text(row.get("reference", "")),
                 "prediction": normalize_text(prediction),
+                "task": normalize_text(row.get("task", "")) or args.task,
                 "model_id": args.model_id,
                 "adapter_path": args.adapter_path,
                 "error_message": error_message,

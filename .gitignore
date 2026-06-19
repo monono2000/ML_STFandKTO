@@ -1,44 +1,28 @@
-# Python caches
+# Python
 __pycache__/
 *.py[cod]
+*.pyo
+.pytest_cache/
 
-# Local environments
-.venv/
-venv/
-env/
+# Local agent/runtime files
+.agents/
+.codex/
+.git_root_empty_backup/
 
-# Local source PDFs
-data/raw/*.pdf
-data/answer/*.pdf
-data/summary/*.pdf
+# Large source files and generated artifacts
+*.pdf
+*.docx
+*.log
 
-# Downloaded foundation models
-paper_dataset/models/
+# Local datasets, model outputs, adapters, and experiment artifacts
+stf_kto_translation_summary/data/
+stf_kto_translation_summary/paper_dataset/
+llm_testtime_scaling/llm_outputs_attention/
+llm_testtime_scaling/llm_experiment_attention_cases/
 
-# Training artifacts that should not go to normal GitHub
-paper_dataset/**/checkpoint-*/
-paper_dataset/**/*checkpoint*/
-paper_dataset/**/*.safetensors
-paper_dataset/**/*.pt
-paper_dataset/**/*.pth
-paper_dataset/**/optimizer.pt
-paper_dataset/**/scheduler.pt
-paper_dataset/**/rng_state.pth
-paper_dataset/**/training_args.bin
-paper_dataset/**/tokenizer.json
-paper_dataset/**/tokenizer.model
-
-# Logs and smoke-test artifacts
-paper_dataset/**/stdout.log
-paper_dataset/**/stderr.log
-paper_dataset/model_download_logs/
-paper_dataset/_smoke*/
-
-# Local archives
-*.zip
-*.7z
-*.tar
-*.tar.gz
-
-# Hugging Face caches
-**/.cache/
+# Model and training outputs by common name
+models/
+paper_dataset/
+outputs/
+checkpoints/
+runs/
